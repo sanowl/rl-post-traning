@@ -21,6 +21,11 @@ from rl_post_training.algorithms import (
     simpo_loss,
 )
 from rl_post_training.registry import ALGORITHMS, get_algorithm, list_algorithms
+from rl_post_training.kernels import (
+    fused_clipped_surrogate,
+    fused_gspo,
+    triton_available,
+)
 from rl_post_training.types import (
     AdvantageInputs,
     OnPolicyBatch,
@@ -35,6 +40,8 @@ __all__ = [
     "PreferenceBatch",
     "dapo_loss",
     "dpo_loss",
+    "fused_clipped_surrogate",
+    "fused_gspo",
     "get_algorithm",
     "grpo_advantages",
     "grpo_loss",
@@ -45,6 +52,7 @@ __all__ = [
     "rloo_advantages",
     "rloo_loss",
     "simpo_loss",
+    "triton_available",
     "whiten_advantages",
 ]
 

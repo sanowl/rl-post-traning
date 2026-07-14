@@ -11,6 +11,7 @@ def ppo_loss(
     *,
     clip_eps: float = 0.2,
     kl_coef: float = 0.0,
+    use_triton_kernel: bool | None = None,
 ) -> AlgorithmOutput:
     """Token-level PPO clipped surrogate objective.
 
@@ -23,6 +24,7 @@ def ppo_loss(
         clip_eps_high=clip_eps,
         kl_coef=kl_coef,
         aggregate="token",
+        use_triton_kernel=use_triton_kernel,
     )
     out.metrics["algorithm"] = "ppo"
     return out

@@ -7,6 +7,7 @@ from typing import Any
 
 import torch
 
+from rl_post_training.kernels import fused_clipped_surrogate
 from rl_post_training.types import OnPolicyBatch
 from rl_post_training.utils import approx_kl, importance_ratio, masked_mean
 
@@ -37,42 +38,57 @@ def clipped_surrogate_loss(
     clip_eps_high: float | None = None,
     kl_coef: float = 0.0,
     aggregate: str = "token",
+    use_triton_kernel: bool | None = None,
 ) -> AlgorithmOutput:
     """PPO-style clipped importance-sampling surrogate (token level by default).
 
-    If ``clip_eps_high`` is set differently from ``clip_eps_low``, this becomes
-    the asymmetric "clip-higher" schedule popularized by DAPO.
+    Uses a fused Triton kernel on CUDA when available (see ``RLPT_USE_TRITON``).
+    If ``clip_eps_high`` differs from ``clip_eps_low``, this is DAPO clip-higher.
     """
     if clip_eps_high is None:
         clip_eps_high = clip_eps_low
 
-    advantages = _expand_advantages(batch.advantages, batch.logprobs)
-    ratio = importance_ratio(batch.logprobs, batch.old_logprobs)
-
-    unclipped = ratio * advantages
-    clipped = torch.clamp(ratio, 1.0 - clip_eps_low, 1.0 + clip_eps_high) * advantages
-    per_token = -torch.min(unclipped, clipped)
-
     if aggregate == "token":
-        pg_loss = masked_mean(per_token, batch.loss_mask)
+        fused = fused_clipped_surrogate(
+            batch.logprobs,
+            batch.old_logprobs,
+            batch.advantages,
+            batch.loss_mask,
+            clip_eps_low=clip_eps_low,
+            clip_eps_high=clip_eps_high,
+            use_triton_kernel=use_triton_kernel,
+        )
+        pg_loss = fused.loss
+        metrics: dict[str, float | int | str] = {
+            "pg_loss": float(pg_loss.detach()),
+            "ratio_mean": float(fused.ratio_mean.detach()),
+            "clip_frac": float(fused.clip_frac.detach()),
+            "advantage_mean": float(fused.advantage_mean.detach()),
+            "kernel": fused.backend,
+        }
     elif aggregate == "sequence":
-        # Mean over tokens per sequence, then mean over sequences.
+        # Sequence aggregation stays on the eager path (rarely used).
+        advantages = _expand_advantages(batch.advantages, batch.logprobs)
+        ratio = importance_ratio(batch.logprobs, batch.old_logprobs)
+        unclipped = ratio * advantages
+        clipped = torch.clamp(ratio, 1.0 - clip_eps_low, 1.0 + clip_eps_high) * advantages
+        per_token = -torch.min(unclipped, clipped)
         seq = masked_mean(per_token, batch.loss_mask, dim=-1)
         pg_loss = seq.mean()
+        metrics = {
+            "pg_loss": float(pg_loss.detach()),
+            "ratio_mean": float(masked_mean(ratio, batch.loss_mask).detach()),
+            "clip_frac": float(
+                masked_mean(
+                    ((ratio < 1.0 - clip_eps_low) | (ratio > 1.0 + clip_eps_high)).float(),
+                    batch.loss_mask,
+                ).detach()
+            ),
+            "advantage_mean": float(masked_mean(advantages, batch.loss_mask).detach()),
+            "kernel": "eager",
+        }
     else:
         raise ValueError(f"Unknown aggregate={aggregate!r}")
-
-    metrics: dict[str, float | int | str] = {
-        "pg_loss": float(pg_loss.detach()),
-        "ratio_mean": float(masked_mean(ratio, batch.loss_mask).detach()),
-        "clip_frac": float(
-            masked_mean(
-                ((ratio < 1.0 - clip_eps_low) | (ratio > 1.0 + clip_eps_high)).float(),
-                batch.loss_mask,
-            ).detach()
-        ),
-        "advantage_mean": float(masked_mean(advantages, batch.loss_mask).detach()),
-    }
 
     loss = pg_loss
     if kl_coef > 0.0:

@@ -20,6 +20,9 @@ dev = [
   "pytest>=7.4.0",
   "pytest-cov>=4.1.0",
 ]
+kernels = [
+  "triton>=2.1.0; platform_system != 'Darwin'",
+]
 
 [project.scripts]
 rlpt-demo = "rl_post_training.examples.demo:main"

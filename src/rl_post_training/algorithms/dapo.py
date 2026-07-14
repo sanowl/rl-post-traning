@@ -17,6 +17,7 @@ def dapo_loss(
     clip_eps_low: float = 0.2,
     clip_eps_high: float = 0.28,
     kl_coef: float = 0.0,
+    use_triton_kernel: bool | None = None,
 ) -> AlgorithmOutput:
     """DAPO clipped surrogate with asymmetric ε_high > ε_low ("clip-higher").
 
@@ -29,6 +30,7 @@ def dapo_loss(
         clip_eps_high=clip_eps_high,
         kl_coef=kl_coef,
         aggregate="token",
+        use_triton_kernel=use_triton_kernel,
     )
     out.metrics["algorithm"] = "dapo"
     out.metrics["clip_eps_low"] = clip_eps_low

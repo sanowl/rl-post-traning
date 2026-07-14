@@ -82,12 +82,31 @@ python -m rl_post_training.examples.demo
 rlpt-demo
 ```
 
+## Kernels
+
+GRPO / PPO / DAPO and GSPO use **fused kernels** for the clipped-surrogate hot path:
+
+| Kernel | What it fuses |
+|--------|----------------|
+| `fused_clipped_surrogate` | `exp(Δlogπ)` → asymmetric clip → `min` → masked mean (+ backward) |
+| `fused_gspo` | masked sequence reduce of `Δlogπ` / advantages → seq ratio → clip → loss |
+
+- **CUDA + Triton**: used automatically when available
+- **CPU / no Triton**: eager PyTorch fallback (bit-close reference)
+- Force with `use_triton_kernel=True/False` or env `RLPT_USE_TRITON=0|1`
+
+```bash
+pip install -e ".[dev,kernels]"   # kernels extra is a no-op on macOS
+python -m rl_post_training.examples.bench_kernels --b 32 --t 4096
+```
+
 ## Layout
 
 ```
 src/rl_post_training/
   advantages/          # GRPO / RLOO / whitening
   algorithms/          # loss functions
+  kernels/             # fused Triton + eager fallbacks
   registry.py          # get_algorithm("grpo")
   types.py             # OnPolicyBatch, PreferenceBatch
 tests/
